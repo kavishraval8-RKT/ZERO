@@ -6,7 +6,7 @@ SIM ?= icarus
 FST ?= -fst # Use more efficient FST format
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
-PROJECT_SOURCES += project.v zero_core.v uart_tx.v uart_rx.v spi_master.v i2c_master.v zero_logo.v
+PROJECT_SOURCES += project.v zero_core.v uart_tx.v uart_rx.v spi_master.v i2c_master.v
 
 ifneq ($(GATES),yes)
 
@@ -28,7 +28,6 @@ VERILOG_SOURCES += $(PDK_ROOT)/sky130A/libs.ref/sky130_fd_sc_hd/verilog/sky130_f
 
 # this gets copied in by the GDS action workflow
 VERILOG_SOURCES += $(PWD)/gate_level_netlist.v
-VERILOG_SOURCES += $(SRC_DIR)/zero_logo.v
 
 endif
 

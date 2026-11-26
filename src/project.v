@@ -48,11 +48,6 @@ module tt_um_kavish_zero_cpu (
         .uio_oe   (uio_oe)
     );
 
-    // Top-metal (met5) die branding macro
-    
-    (* keep *)
-    zero_logo u_logo ();
-
     // Prevent unused signal warnings in Tiny Tapeout CI
     wire _unused = &{ena, 1'b0};
 
