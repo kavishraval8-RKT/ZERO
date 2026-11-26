@@ -3,7 +3,7 @@ BUSBITCHARS "[]" ;
 DIVIDERCHAR "/" ;
 
 MACRO zero_logo
-  CLASS BLOCK ;
+  CLASS COVER ;
   FOREIGN zero_logo 0.000 0.000 ;
   ORIGIN 0.000 0.000 ;
   SIZE 96.000 BY 39.000 ;

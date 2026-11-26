@@ -95,7 +95,7 @@ BUSBITCHARS "[]" ;
 DIVIDERCHAR "/" ;
 
 MACRO zero_logo
-  CLASS BLOCK ;
+  CLASS COVER ;
   FOREIGN zero_logo 0.000 0.000 ;
   ORIGIN 0.000 0.000 ;
   SIZE {w_um:.3f} BY {h_um:.3f} ;
@@ -120,9 +120,9 @@ def main():
     with open("src/zero_logo.v", "w", encoding="utf-8") as f:
         f.write("(* blackbox *)\nmodule zero_logo ();\nendmodule\n")
 
-    # Place in the top-right quadrant of the 2x2 Sky130 tile
+    # Keep the physical-only overlay away from IOs and die margins.
     with open("src/macro.cfg", "w", encoding="utf-8") as f:
-        f.write("u_logo 215.0 170.0 N\n")
+        f.write("u_logo 120.0 90.0 N\n")
 
     print("Generated src/zero_logo.gds, src/zero_logo.lef, src/zero_logo.v, and src/macro.cfg")
 
