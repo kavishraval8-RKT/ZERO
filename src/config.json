@@ -32,13 +32,25 @@
   "CLOCK_PORT": "clk",
 
   "//": "Top-metal (met5) ZERO die logo macro",
-  "EXTRA_LEFS": [
-    "dir::zero_logo.lef"
-  ],
-  "EXTRA_GDS_FILES": [
-    "dir::zero_logo.gds"
-  ],
-  "MACRO_PLACEMENT_CFG": "dir::macro.cfg",
+  "MACROS": {
+    "zero_logo": {
+      "gds": [
+        "dir::zero_logo.gds"
+      ],
+      "lef": [
+        "dir::zero_logo.lef"
+      ],
+      "instances": {
+        "u_logo": {
+          "location": [
+            215.0,
+            170.0
+          ],
+          "orientation": "N"
+        }
+      }
+    }
+  },
 
   "//": "Configuration docs: https://librelane.readthedocs.io/en/latest/reference/configuration.html",
 

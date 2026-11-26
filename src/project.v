@@ -49,6 +49,8 @@ module tt_um_kavish_zero_cpu (
     );
 
     // Top-metal (met5) die branding macro
+    
+    (* keep *)
     zero_logo u_logo ();
 
     // Prevent unused signal warnings in Tiny Tapeout CI
