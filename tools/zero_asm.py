@@ -12,7 +12,9 @@ import sys
 
 # Built-in MMIO peripheral addresses
 MMIO_SYMBOLS = {
+    "STATUS":       0x80,
     "TIMER_CNT":    0x81,
+    "TIMER_CMP":    0x81,
     "UART_TX":      0x82,
     "UART_TX_STAT": 0x82,
     "UART_RX":      0x83,
@@ -21,6 +23,9 @@ MMIO_SYMBOLS = {
     "SPI_CTRL":     0x86,
     "I2C_DATA":     0x87,
     "I2C_CMD":      0x88,
+    "IRQ_EN":       0x89,
+    "IRQ_VEC":      0x8A,
+    "IRQ_STAT":     0x8B,
 }
 
 R_TYPE_OPS = {
@@ -52,11 +57,9 @@ def parse_reg(tok, line_no):
 
 def parse_val(tok, symbols, line_no, bits=8):
     tok = tok.strip()
-    # Strip optional brackets for [Addr] syntax
     if tok.startswith("[") and tok.endswith("]"):
         tok = tok[1:-1].strip()
 
-    # Character literal, e.g. 'Z'
     if len(tok) == 3 and tok[0] == "'" and tok[2] == "'":
         val = ord(tok[1])
     elif tok in symbols:
@@ -76,7 +79,6 @@ def parse_val(tok, symbols, line_no, bits=8):
 
 
 def strip_comment(line):
-    # Remove ; or # comments while ignoring characters inside single quotes
     in_char = False
     for i, ch in enumerate(line):
         if ch == "'":
@@ -88,7 +90,7 @@ def strip_comment(line):
 
 def assemble(source_text):
     symbols = dict(MMIO_SYMBOLS)
-    instructions = []  # list of (line_no, pc, raw_line, mnemonic, operands)
+    instructions = []
     pc = 0
 
     # --- PASS 1: Collect labels, .equ constants, and clean instructions ---
@@ -97,7 +99,6 @@ def assemble(source_text):
         if not clean:
             continue
 
-        # Handle .equ NAME VALUE
         if clean.upper().startswith(".EQU "):
             parts = clean.split(None, 2)
             if len(parts) != 3:
@@ -105,7 +106,6 @@ def assemble(source_text):
             symbols[parts[1]] = parse_val(parts[2], symbols, line_no, bits=8)
             continue
 
-        # Handle label: (either standalone or inline with an instruction)
         if ":" in clean:
             label, rest = clean.split(":", 1)
             label = label.strip()
@@ -195,6 +195,21 @@ def assemble(source_text):
                 raise ValueError(f"Line {line_no}: POP expects 1 operand (Rd)")
             rd = parse_reg(args[0], line_no)
             word = (0xE << 12) | (0x3 << 9) | (rd << 6)
+
+        elif op == "RETI":
+            word = (0xE << 12) | (0x4 << 9)
+
+        elif op == "EI":
+            word = (0xE << 12) | (0x5 << 9)
+
+        elif op == "DI":
+            word = (0xE << 12) | (0x6 << 9)
+
+        elif op == "JC":
+            if len(args) != 1:
+                raise ValueError(f"Line {line_no}: JC expects 1 operand (Addr/Label)")
+            target = parse_val(args[0], symbols, line_no, bits=8)
+            word = (0xE << 12) | (0x7 << 9) | target
 
         else:
             raise ValueError(f"Line {line_no}: Unknown instruction '{op}'")
