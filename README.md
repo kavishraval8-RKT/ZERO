@@ -1,42 +1,271 @@
-![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
+# ZERO — 8-Bit RISC Microcontroller (Sky130 ASIC)
 
-# Tiny Tapeout Verilog Project Template
+[![gds](https://github.com/kavishraval8-RKT/ZERO/actions/workflows/gds.yaml/badge.svg)](https://github.com/kavishraval8-RKT/ZERO/actions/workflows/gds.yaml)
+[![docs](https://github.com/kavishraval8-RKT/ZERO/actions/workflows/docs.yaml/badge.svg)](https://github.com/kavishraval8-RKT/ZERO/actions/workflows/docs.yaml)
+[![test](https://github.com/kavishraval8-RKT/ZERO/actions/workflows/test.yaml/badge.svg)](https://github.com/kavishraval8-RKT/ZERO/actions/workflows/test.yaml)
 
-- [Read the documentation for project](docs/info.md)
+**[Open the Interactive 3D Silicon Die Viewer](https://kavishraval8-rkt.github.io/ZERO/)**
 
-## What is Tiny Tapeout?
+[![ZERO GDS layout render](docs/gds_render.png)](https://kavishraval8-rkt.github.io/ZERO/)
 
-Tiny Tapeout is an educational project that aims to make it easier and cheaper than ever to get your digital and analog designs manufactured on a real chip.
+The image is the repository's static GDS render. Click it, or use the link above, to open the published interactive viewer. The current RTL and LibreLane configuration do **not** include a custom `met5` ZERO logo macro.
 
-To learn more and get started, visit https://tinytapeout.com.
+## Silicon and architecture
 
-## Set up your Verilog project
+| Property | Specification |
+|---|---|
+| Process / PDK | SkyWater 130 nm, `sky130A`, Tiny Tapeout LibreLane flow |
+| Die allocation | 2 x 2 Tiny Tapeout tiles |
+| Core | 8-bit RISC, 16-bit fixed-width instructions, external instruction source |
+| Instruction fetch | Two 8-bit transfers over `ui_in[7:0]`, low byte first |
+| Nominal clock | 10 MHz system/peripheral clock |
+| STA target | 20 ns (`CLOCK_PERIOD` in `src/config.json`, equivalent to 50 MHz) |
+| Register file | `R0`–`R7`, each 8 bits; `R0` reads as zero and ignores writes |
+| Architectural state | 8-bit `PC`, 5-bit descending `SP`, `STATUS` flags `Z`, `C`, `N`, and global interrupt enable `I` |
+| Data memory | 32 bytes at `0x00`–`0x1F`; also used by the hardware stack, with `SP` reset to 31 |
+| Peripherals | 8-bit compare timer, 115200-baud-class full-duplex UART, SPI Mode 0 master, 100 kHz open-drain I2C master, timer/UART interrupt controller |
 
-1. Add your Verilog files to the `src` folder.
-2. Edit the [info.yaml](info.yaml) and update information about your project, paying special attention to the `source_files` and `top_module` properties. If you are upgrading an existing Tiny Tapeout project, check out our [online info.yaml migration tool](https://tinytapeout.github.io/tt-yaml-upgrade-tool/).
-3. Edit [docs/info.md](docs/info.md) and add a description of your project.
-4. Adapt the testbench to your design. See [test/README.md](test/README.md) for more information.
+### Block diagram
 
-The GitHub action will automatically build the ASIC files using [LibreLane](https://www.zerotoasiccourse.com/terminology/librelane/).
+```mermaid
+flowchart LR
+    HOST["External instruction source / host"]
+    HOST -->|"ui_in[7:0]: low byte, then high byte"| WRAP
+    WRAP["tt_um_kavish_zero_cpu<br/>2-phase fetcher"]
+    WRAP -->|"instr_in[15:0], exec_en"| CORE
+    WRAP <-->|"PC on uo_out[7:0]"| HOST
 
-## Enable GitHub actions to build the results page
+    subgraph CORE["zero_core"]
+        RF["Register file<br/>R0–R7"]
+        ALU["ALU<br/>arithmetic, logic, shifts"]
+        CTRL["Control / PC / STATUS<br/>interrupt entry and RETI"]
+        RAM["32-byte SRAM<br/>data and descending stack"]
+        MMIO["MMIO decode"]
+        RF <--> ALU
+        ALU --> CTRL
+        CTRL <--> RF
+        CTRL <--> RAM
+        CTRL <--> MMIO
+    end
 
-- [Enabling GitHub Pages](https://tinytapeout.com/faq/#my-github-action-is-failing-on-the-pages-part)
+    MMIO <--> TIMER["Timer / compare IRQ"]
+    MMIO <--> UART["UART TX and RX"]
+    MMIO <--> SPI["SPI master"]
+    MMIO <--> I2C["I2C master"]
+    UART <-->|"uio[7] RX / uio[6] TX"| PINS["uio[7:0] pin mux"]
+    SPI <-->|"MOSI, MISO, SCLK, CS_N"| PINS
+    I2C <-->|"open-drain SDA / SCL"| PINS
+```
 
-## Resources
+### Two-cycle instruction fetch
 
-- [FAQ](https://tinytapeout.com/faq/)
-- [Digital design lessons](https://tinytapeout.com/digital_design/)
-- [Learn how semiconductors work](https://tinytapeout.com/siliwiz/)
-- [Join the community](https://tinytapeout.com/discord)
-- [Build your design locally](https://www.tinytapeout.com/guides/local-hardening/)
+The host uses the current `PC` on `uo_out[7:0]` to select a 16-bit instruction. It sends the low byte first, then the high byte. On the second clock edge the wrapper presents `{ui_in, instr_lo}` to `zero_core` with `exec_en` asserted.
 
-## What next?
+```text
+Clock edge:       E0                    E1
+fetch_phase:      0  ----------------->  1  ----------------->  0
+ui_in[7:0]:       instruction[7:0]      instruction[15:8]
+instr_lo:         latch low byte        hold low byte
+exec_en:          0                     1 for instruction execution
+PC / uo_out:      current PC            incremented or branch target after execution
+```
 
-- [Submit your design to the next shuttle](https://app.tinytapeout.com/).
-- Edit [this README](README.md) and explain your design, how it works, and how to test it.
-- Share your project on your social network of choice:
-  - LinkedIn [#tinytapeout](https://www.linkedin.com/search/results/content/?keywords=%23tinytapeout) [@TinyTapeout](https://www.linkedin.com/company/100708654/)
-  - Mastodon [#tinytapeout](https://chaos.social/tags/tinytapeout) [@matthewvenn](https://chaos.social/@matthewvenn)
-  - X (formerly Twitter) [#tinytapeout](https://twitter.com/hashtag/tinytapeout) [@tinytapeout](https://twitter.com/tinytapeout)
-  - Bluesky [@tinytapeout.com](https://bsky.app/profile/tinytapeout.com)
+### Instruction word formats
+
+Fields are format-specific. In particular, `imm8` is always `instr_in[7:0]`; it does not occupy the R-type source-register fields.
+
+```text
+R-type
+  15..12   11..9   8..6   5..3   2..0
+ +-------+-------+------+-------+------+
+ |Opcode |  Rd   | Rs1  |  Rs2  |unused|
+ +-------+-------+------+-------+------+
+
+Shift
+  15..12   11..9   8..6     5..3    2..0
+ +-------+-------+------+----------+------+
+ |Opcode |  Rd   | Rs1  | shift[2:0]|unused|
+ +-------+-------+------+----------+------+
+
+Immediate / direct memory
+  15..12   11..9   8   7..0
+ +-------+-------+---+---------+
+ |Opcode | Reg   | 0 | imm8/addr|
+ +-------+-------+---+---------+
+
+Branch
+  15..12     11..8   7..0
+ +-------+----------+---------+
+ |Opcode | reserved | target  |
+ +-------+----------+---------+
+
+System / stack (opcode 0xE)
+  15..12   11..9    payload [8:0]
+ +-------+--------+-----------------------+
+ |  0xE  | SubOp  | reg, target, or unused|
+ +-------+--------+-----------------------+
+```
+
+For `PUSH` and `POP`, the register is in bits `[8:6]`; for `CALL` and `JC`, the target is bits `[7:0]` and bit 8 is unused. The remaining system instructions use fixed sub-opcodes.
+
+## Instruction set
+
+`R0` always reads as zero. Instructions that write a register discard writes to `R0`. There is no separate compare instruction: `SUB R0, Rs1, Rs2` computes flags without retaining the difference.
+
+| Mnemonic | Encoding | Operand syntax | RTL operation | Flags |
+|---|---|---|---|---|
+| `NOP` | `0x0000` | — | Advance `PC` by one instruction | Unchanged |
+| `LDI` | `0x1000 \| Rd<<9 \| imm8` | `LDI Rd, imm8` | Load an 8-bit immediate into `Rd` | Unchanged |
+| `ADD` | Opcode `0x2` | `ADD Rd, Rs1, Rs2` | `Rd = Rs1 + Rs2` | Set `Z`, `N`, `C` |
+| `SUB` | Opcode `0x3` | `SUB Rd, Rs1, Rs2` | `Rd = Rs1 - Rs2` | Set `Z`, `N`, `C` (`C` is the 9-bit subtraction/borrow bit) |
+| `AND` | Opcode `0x4` | `AND Rd, Rs1, Rs2` | `Rd = Rs1 & Rs2` | Set `Z`, `N`; preserve `C` |
+| `OR` | Opcode `0x5` | `OR Rd, Rs1, Rs2` | `Rd = Rs1 \| Rs2` | Set `Z`, `N`; preserve `C` |
+| `XOR` | Opcode `0x6` | `XOR Rd, Rs1, Rs2` | `Rd = Rs1 ^ Rs2` | Set `Z`, `N`; preserve `C` |
+| `SHL` | Opcode `0x7` | `SHL Rd, Rs1, shift3` | `Rd = Rs1 << shift3` | Set `Z`, `N`; preserve `C` |
+| `SHR` | Opcode `0x8` | `SHR Rd, Rs1, shift3` | `Rd = Rs1 >> shift3` (logical) | Set `Z`, `N`; preserve `C` |
+| `JMP` | Opcode `0x9` | `JMP target` | Set `PC = target` | Unchanged |
+| `JZ` | Opcode `0xA` | `JZ target` | Branch if `Z=1` | Unchanged |
+| `JNZ` | Opcode `0xB` | `JNZ target` | Branch if `Z=0` | Unchanged |
+| `LD` | Opcode `0xC` | `LD Rd, addr` | Load from SRAM/MMIO into `Rd` | Set `Z`, `N`; preserve `C` |
+| `ST` | Opcode `0xD` | `ST Rs, addr` | Store `Rs` to SRAM/MMIO | Unchanged |
+| `CALL` | `0xE000 \| target` | `CALL target` | Push return `PC+1`, then branch | Unchanged |
+| `RET` | `0xE200` | `RET` | Pop return address into `PC` | Unchanged |
+| `PUSH` | `0xE400 \| Rs<<6` | `PUSH Rs` | Push register value | Unchanged |
+| `POP` | `0xE600 \| Rd<<6` | `POP Rd` | Pop into register | Unchanged |
+| `RETI` | `0xE800` | `RETI` | Restore `PC` and saved `N/C/Z`; set global `I` | Restore `Z`, `C`, `N`; set `I=1` |
+| `EI` | `0xEA00` | `EI` | Enable global interrupts | Set `I=1` |
+| `DI` | `0xEC00` | `DI` | Disable global interrupts | Set `I=0` |
+| `JC` | `0xEE00 \| target` | `JC target` | Branch if `C=1` | Unchanged |
+| `HLT` | `0xF000` | — | Hold `PC` | Unchanged |
+
+`SUB R0, Rs1, Rs2` is a non-destructive compare: the result is discarded because `R0` is hardwired to zero, while `Z`, `N`, and the subtraction bit `C` are updated. `JZ`, `JNZ`, and `JC` can then branch on those flags.
+
+## Memory map and control registers
+
+The instruction address space and data address space are separate. The 8-bit `PC` addresses external instructions; `LD` and `ST` access the internal RAM and MMIO map below.
+
+| Address | Name | Read behavior | Write behavior |
+|---|---|---|---|
+| `0x00`–`0x1F` | SRAM / stack | Read byte | Write byte |
+| `0x20`–`0x7F` | Reserved | Returns `0x00` | Ignored |
+| `0x80` | `STATUS` | `{4'b0, I, N, C, Z}` | Write bits `[3:0]` as `I,N,C,Z` |
+| `0x81` | `TIMER_CNT` / `TIMER_CMP` | Read current timer count | Set compare value |
+| `0x82` | `UART_TX` / `UART_TX_STAT` | Bit 0: TX busy | Start TX with the source register byte |
+| `0x83` | `UART_RX` | Read received byte | No effect |
+| `0x84` | `UART_RX_STAT` | Bit 0: RX data valid | No effect |
+| `0x85` | `SPI_DATA` | Read last received SPI byte | Start an 8-bit transfer |
+| `0x86` | `SPI_CTRL` | Bit 0: busy; bit 1: `CS_N` | Bit 0 sets `CS_N` (`0` asserts) |
+| `0x87` | `I2C_DATA` | Read received byte | Set transmit byte |
+| `0x88` | `I2C_CMD` | Bit 0: busy; bit 1: `ACK_N` | Start command from source register bits `[2:0]` |
+| `0x89` | `IRQ_EN` | Bit 0: timer mask; bit 1: UART RX mask | Set source masks from bits `[1:0]` |
+| `0x8A` | `IRQ_VEC` | Read vector address | Set the common interrupt vector |
+| `0x8B` | `IRQ_STAT` | Bit 0: timer pending; bit 1: UART RX valid | Clear the timer pending flag |
+| `0x8C`–`0xFF` | Reserved | Returns `0x00` | Ignored |
+
+### `STATUS` (`0x80`)
+
+| Bit | Name | Meaning |
+|---:|---|---|
+| 0 | `Z` | Zero result |
+| 1 | `C` | ADD carry or SUB result bit 8 |
+| 2 | `N` | Result bit 7 |
+| 3 | `I` | Global interrupt enable |
+| 7:4 | — | Read as zero |
+
+On interrupt entry, hardware pushes the current `PC`, saves `{N,C,Z}` in `saved_flags`, disables global interrupts, and loads `IRQ_VEC` into `PC`. `RETI` restores the saved flags and return `PC`, then sets `I=1`. The saved shadow does not include the previous `I` value.
+
+### Timer and interrupt control
+
+The 8-bit timer increments each clock. If `TIMER_CMP` is nonzero and the count equals it, the counter clears and the timer pending flag is set. The flag remains pending until an `ST` to `IRQ_STAT` (`0x8B`) clears it. Timer interrupts require both global `I=1` and `IRQ_EN[0]=1`.
+
+`IRQ_EN[1]` enables the UART receive interrupt source. Reading `UART_RX` clears `rx_valid`; that valid bit also appears in `IRQ_STAT[1]`. Both interrupt sources use the single vector address in `IRQ_VEC`.
+
+### Serial peripheral details
+
+| Peripheral | Details |
+|---|---|
+| UART | 8N1, 10 MHz clock, `CLKS_PER_BIT=87` (approximately 115.2 kbaud). TX and RX operate independently. `UART_RX_STAT[0]` is `rx_valid`; reading `UART_RX` clears it. |
+| SPI | Mode 0, MSB first. SCLK toggles every two system clocks while busy (2.5 MHz at 10 MHz). `SPI_CTRL[1]` is active-low `CS_N`; firmware controls it explicitly. |
+| I2C | 100 kHz at 10 MHz with `Q_CLKS=25`. `I2C_CMD` accepts `1=START`, `2=STOP`, `3=WRITE`, and `4=READ`. Code `5` is not implemented and is ignored. `ACK_N=0` indicates ACK. SDA/SCL are open-drain and require pull-ups. |
+
+## Hardware pinout
+
+The top-level Verilog names are `ui_in`, `uo_out`, `uio_in`, `uio_out`, and `uio_oe`; Tiny Tapeout presents them as `ui`, `uo`, and `uio`.
+
+| Pin | Signal | Direction / behavior |
+|---|---|---|
+| `ui[7:0]` | Instruction byte | Input; low byte first, high byte second |
+| `uo[7:0]` | `PC[7:0]` | Output; current external instruction address |
+| `uio[0]` | SPI MOSI | Output |
+| `uio[1]` | SPI MISO | Input |
+| `uio[2]` | SPI SCLK | Output |
+| `uio[3]` | SPI `CS_N` | Output, active low |
+| `uio[4]` | I2C SDA | Open drain; `uio_oe=1` pulls low, `0` releases |
+| `uio[5]` | I2C SCL | Open drain; `uio_oe=1` pulls low, `0` releases |
+| `uio[6]` | UART TX | Output |
+| `uio[7]` | UART RX | Input |
+
+`uio_oe` is high for push-pull outputs. It is low for SPI MISO and UART RX. The I2C lines are never driven high internally: they are pulled low when their output-enable bit is high and released otherwise.
+
+## Toolchain, physical design, and verification
+
+### Assembler
+
+[`tools/zero_asm.py`](tools/zero_asm.py) is a two-pass assembler. The first pass collects labels and `.equ` constants; the second encodes up to 256 instructions. It accepts `;` and `#` comments, single-character literals, bracketed direct addresses, and built-in MMIO symbols such as `UART_RX`, `IRQ_VEC`, and `IRQ_EN`.
+
+```sh
+python tools/zero_asm.py program.asm
+python tools/zero_asm.py program.asm -o prog.hex
+```
+
+With no `-o`, it prints a Python listing. With `-o`, it writes one 16-bit hex word per line, suitable for `$readmemh`.
+
+This example enables UART RX interrupts, echoes the received byte, and returns with `RETI`:
+
+```asm
+.equ UART_RX_MASK 0x02
+
+    LDI R1, uart_rx_isr
+    ST  R1, IRQ_VEC
+    LDI R1, UART_RX_MASK
+    ST  R1, IRQ_EN
+    EI
+idle:
+    JMP idle
+
+uart_rx_isr:
+    LD  R2, UART_RX
+    ST  R2, UART_TX
+    RETI
+```
+
+### Physical design and die viewer
+
+The project is hardened for Sky130A in the Tiny Tapeout LibreLane flow. The current source does not instantiate a `zero_logo` macro and the config does not load a logo GDS or LEF. The interactive viewer link is a documentation link only; it does not alter the design or flow configuration.
+
+### Verification
+
+[`test/test.py`](test/test.py) contains five Cocotb tests:
+
+| Test | Coverage |
+|---|---|
+| `test_spi_master` | CS assertion and SPI MOSI transfer |
+| `test_uart_rx_echo` | UART RX, status polling, and TX echo |
+| `test_i2c_master` | I2C START, byte write, and STOP |
+| `test_uart_irq` | UART RX interrupt, ISR echo, and `RETI` |
+| `test_status_and_jc` | Carry flag, `JC`, and `STATUS` readback |
+
+Run the RTL test suite from the `test/` directory:
+
+```sh
+make
+```
+
+The gate-level variant is selected with `make GATES=yes` when the PDK and generated gate-level netlist are available.
+
+## Architectural trade-offs
+
+1. **External Harvard instruction source.** Instructions arrive through the 8-bit `ui` bus in two transfers. This avoids an on-chip instruction ROM, conserves standard-cell area, and lets a host supply different programs.
+2. **Direct 8-bit data addresses.** `LD` and `ST` encode an 8-bit direct address instead of register-indirect addressing, keeping the fixed 16-bit instruction format simple.
+3. **Shared data RAM and stack.** The 32-byte SRAM serves both data loads/stores and the downward-growing call/interrupt stack. This minimizes memory area but requires software to share the same capacity.
+4. **Peripheral allocation of all `uio` pins.** The eight bidirectional pads are assigned to UART, SPI, and I2C signals rather than exposed as general-purpose GPIO.
