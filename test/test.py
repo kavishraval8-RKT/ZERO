@@ -14,34 +14,34 @@ def enc_r(op, rd, rs1, rs2):
     return ((op & 0xF) << 12) | ((rd & 0x7) << 9) | ((rs1 & 0x7) << 6) | ((rs2 & 0x7) << 3)
 
 
-def enc_out(rs):
-    return (0xC << 12) | ((rs & 0x7) << 9)
+def enc_call(addr):
+    return (0xE << 12) | (0x0 << 9) | (addr & 0xFF)
+
+
+def enc_ret():
+    return (0xE << 12) | (0x1 << 9)
 
 
 async def step_instruction(dut, program):
     pc = int(dut.uo_out.value)
     instr = program[pc] if pc < len(program) else 0xF000
 
-    # Phase 0: drive low byte on falling edge for clean setup time
     dut.ui_in.value = instr & 0xFF
     await RisingEdge(dut.clk)
     await FallingEdge(dut.clk)
 
-    # Phase 1: drive high byte and execute
     dut.ui_in.value = (instr >> 8) & 0xFF
     await RisingEdge(dut.clk)
     await FallingEdge(dut.clk)
 
 
 @cocotb.test()
-async def test_zero_cpu(dut):
-    dut._log.info("Starting ZERO 8-bit CPU test")
+async def test_zero_mcu(dut):
+    dut._log.info("Starting ZERO-MCU Phase 2 test (RAM, Stack, CALL/RET, MMIO)")
 
-    # 10 MHz clock (100 ns period)
     clock = Clock(dut.clk, 100, units="ns")
     cocotb.start_soon(clock.start())
 
-    # Reset
     dut.ena.value = 1
     dut.ui_in.value = 0
     dut.uio_in.value = 0
@@ -50,22 +50,37 @@ async def test_zero_cpu(dut):
     await FallingEdge(dut.clk)
     dut.rst_n.value = 1
 
-    # Test program: R1=10, R2=25, R3=R1+R2 (35), R4=R3<<1 (70), OUT R4, HLT
+    # Main: R1=15, R2=20, CALL add_sub (addr 6), ST R3->RAM[0], LD R4<-RAM[0], ST R4->GPIO(0x80), HLT
+    # Subroutine at addr 6: R3 = R1 + R2 (35), RET
     program = [
-        enc_i(0x1, 1, 10),      # 0: LDI R1, 10
-        enc_i(0x1, 2, 25),      # 1: LDI R2, 25
-        enc_r(0x2, 3, 1, 2),    # 2: ADD R3, R1, R2  -> 35
-        enc_r(0x7, 4, 3, 1),    # 3: SHL R4, R3, 1   -> 70
-        enc_out(4),             # 4: OUT R4          -> uio_out = 70
-        0xF000,                 # 5: HLT
+        enc_i(0x1, 1, 15),      # 0: LDI R1, 15
+        enc_i(0x1, 2, 20),      # 1: LDI R2, 20
+        enc_call(6),            # 2: CALL 6
+        enc_i(0xD, 3, 0x00),    # 3: ST R3, [0x00]  (store 35 into RAM[0])
+        enc_i(0xC, 4, 0x00),    # 4: LD R4, [0x00]  (load 35 from RAM[0])
+        enc_i(0xD, 4, 0x80),    # 5: ST R4, [0x80]  (write 35 to GPIO_OUT)
+        enc_r(0x2, 3, 1, 2),    # 6: ADD R3, R1, R2 (subroutine body)
+        enc_ret(),              # 7: RET            (returns to addr 3)
+    ]
+    # Note: after addr 5, PC moves to 6 unless we HLT at 6, so let's put HLT at 6 and subroutine at 7:
+    program = [
+        enc_i(0x1, 1, 15),      # 0: LDI R1, 15
+        enc_i(0x1, 2, 20),      # 1: LDI R2, 20
+        enc_call(7),            # 2: CALL 7
+        enc_i(0xD, 3, 0x00),    # 3: ST R3, [0x00]
+        enc_i(0xC, 4, 0x00),    # 4: LD R4, [0x00]
+        enc_i(0xD, 4, 0x80),    # 5: ST R4, [0x80]
+        0xF000,                 # 6: HLT
+        enc_r(0x2, 3, 1, 2),    # 7: ADD R3, R1, R2
+        enc_ret(),              # 8: RET
     ]
 
-    for _ in range(len(program)):
+    for _ in range(10):
         await step_instruction(dut, program)
 
-    result = int(dut.uio_out.value)
+    gpio_val = int(dut.uio_out.value) & 0x7F
     pc_final = int(dut.uo_out.value)
-    dut._log.info(f"Final uio_out={result}, PC={pc_final}")
+    dut._log.info(f"Final GPIO_OUT={gpio_val}, PC={pc_final}")
 
-    assert result == 70, f"Expected uio_out=70, got {result}"
-    assert pc_final == 5, f"Expected CPU halted at PC=5, got PC={pc_final}"
+    assert gpio_val == 35, f"Expected GPIO_OUT=35, got {gpio_val}"
+    assert pc_final == 6, f"Expected CPU halted at PC=6, got PC={pc_final}"
