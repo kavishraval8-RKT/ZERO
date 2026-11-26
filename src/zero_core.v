@@ -6,7 +6,7 @@ module zero_core (
     input  wire        exec_en,
     input  wire [15:0] instr_in,
     output reg  [7:0]  pc_out,
-    output wire [7:0]  port_out     // [7] = Hardware PWM, [6:0] = GPIO_OUT
+    output wire [7:0]  port_out     // [7]=PWM, [6]=UART_TX, [5:0]=GPIO_OUT
 );
 
     // Registers & Flags
@@ -19,12 +19,9 @@ module zero_core (
     reg [4:0] sp;
 
     // Memory-Mapped Peripherals
-    reg [6:0] gpio_out;
+    reg [5:0] gpio_out;
     reg [7:0] timer_cnt;
     reg [7:0] timer_cmp;
-
-    wire pwm_out = (timer_cnt < timer_cmp);
-    assign port_out = {pwm_out, gpio_out};
 
     // Instruction Decode
     wire [3:0] opcode = instr_in[15:12];
@@ -38,15 +35,36 @@ module zero_core (
     wire [7:0] val_rs2 = (rs2 == 3'd0) ? 8'd0 : regs[rs2];
     wire [7:0] val_st  = (rd  == 3'd0) ? 8'd0 : regs[rd];
 
+    // Hardware UART Transmitter (MMIO 0x82)
+    wire uart_tx_pin;
+    wire uart_busy;
+    wire uart_start = exec_en && (opcode == 4'hD) && (imm8 == 8'h82) && !uart_busy;
+
+    uart_tx #(
+        .CLKS_PER_BIT(87)
+    ) u_uart_tx (
+        .clk      (clk),
+        .rst_n    (rst_n),
+        .tx_start (uart_start),
+        .tx_data  (val_st),
+        .tx_out   (uart_tx_pin),
+        .tx_busy  (uart_busy)
+    );
+
+    wire pwm_out = (timer_cnt < timer_cmp);
+    assign port_out = {pwm_out, uart_tx_pin, gpio_out};
+
     // Combinational Memory / MMIO Read Mux
     reg [7:0] mem_rdata;
     always @(*) begin
         if (imm8 < 8'h20)
             mem_rdata = ram[imm8[4:0]];
         else if (imm8 == 8'h80)
-            mem_rdata = {1'b0, gpio_out};
+            mem_rdata = {2'b00, gpio_out};
         else if (imm8 == 8'h81)
             mem_rdata = timer_cnt;
+        else if (imm8 == 8'h82)
+            mem_rdata = {7'b0, uart_busy};
         else
             mem_rdata = 8'd0;
     end
@@ -75,18 +93,17 @@ module zero_core (
             sp        <= 5'd31;
             flag_z    <= 1'b0;
             flag_c    <= 1'b0;
-            gpio_out  <= 7'd0;
+            gpio_out  <= 6'd0;
             timer_cnt <= 8'd0;
             timer_cmp <= 8'd0;
             for (i = 1; i < 8; i = i + 1)  regs[i] <= 8'd0;
             for (i = 0; i < 32; i = i + 1) ram[i]  <= 8'd0;
         end else begin
-            // Free-running hardware timer (ticks every clock cycle)
             timer_cnt <= timer_cnt + 8'd1;
 
             if (exec_en) begin
                 case (opcode)
-                    4'h0: pc_out <= pc_out + 8'd1; // NOP
+                    4'h0: pc_out <= pc_out + 8'd1;
 
                     // ALU & Immediate
                     4'h1, 4'h2, 4'h3, 4'h4, 4'h5, 4'h6, 4'h7, 4'h8: begin
@@ -111,15 +128,15 @@ module zero_core (
                     // ST Rs, [Addr8]
                     4'hD: begin
                         if (imm8 < 8'h20)       ram[imm8[4:0]] <= val_st;
-                        else if (imm8 == 8'h80) gpio_out       <= val_st[6:0];
+                        else if (imm8 == 8'h80) gpio_out       <= val_st[5:0];
                         else if (imm8 == 8'h81) timer_cmp      <= val_st;
                         pc_out <= pc_out + 8'd1;
                     end
 
-                    // Stack & Subroutines (CALL, RET, PUSH, POP)
+                    // Stack & Subroutines
                     4'hE: begin
                         case (rd)
-                            3'b000: begin // CALL Addr8
+                            3'b000: begin // CALL
                                 ram[sp] <= pc_out + 8'd1;
                                 sp      <= sp - 5'd1;
                                 pc_out  <= imm8;
@@ -128,12 +145,12 @@ module zero_core (
                                 pc_out  <= ram[sp + 5'd1];
                                 sp      <= sp + 5'd1;
                             end
-                            3'b010: begin // PUSH Rs1
+                            3'b010: begin // PUSH
                                 ram[sp] <= val_rs1;
                                 sp      <= sp - 5'd1;
                                 pc_out  <= pc_out + 8'd1;
                             end
-                            3'b011: begin // POP Rd (stored in rs1 field)
+                            3'b011: begin // POP
                                 if (rs1 != 3'd0) regs[rs1] <= ram[sp + 5'd1];
                                 sp      <= sp + 5'd1;
                                 pc_out  <= pc_out + 8'd1;
