@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024 Your Name
+ * Copyright (c) 2024 Raval Kavish Vipulbhai
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -8,11 +8,11 @@
 module tt_um_kavish_zero_cpu (
     input  wire [7:0] ui_in,    // Dedicated inputs: 8-bit instruction bus (Low byte, then High byte)
     output wire [7:0] uo_out,   // Dedicated outputs: Program Counter (PC[7:0])
-    input  wire [7:0] uio_in,   // IOs: Input path (unused in Phase 1)
-    output wire [7:0] uio_out,  // IOs: Output path (ZERO port_out[7:0])
-    output wire [7:0] uio_oe,   // IOs: Enable path (1=output)
+    input  wire [7:0] uio_in,   // IOs: Input path (SPI_MISO, I2C_SDA, UART_RX)
+    output wire [7:0] uio_out,  // IOs: Output path (SPI, I2C, UART_TX)
+    output wire [7:0] uio_oe,   // IOs: Enable path (1=output, open-drain for I2C)
     input  wire       ena,      // Always 1 when design is powered
-    input  wire       clk,      // System clock
+    input  wire       clk,      // System clock (10 MHz)
     input  wire       rst_n     // Active-low reset
 );
 
@@ -48,11 +48,10 @@ module tt_um_kavish_zero_cpu (
         .uio_oe   (uio_oe)
     );
 
-    wire _unused = &{ena, 1'b0};
+    // Top-metal (met5) die branding macro
+    zero_logo u_logo ();
 
-    // Drive all uio pins as outputs for port_out
-    
     // Prevent unused signal warnings in Tiny Tapeout CI
-    
+    wire _unused = &{ena, 1'b0};
 
 endmodule

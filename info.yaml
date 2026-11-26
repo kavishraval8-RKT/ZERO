@@ -23,6 +23,7 @@ project:
   - "uart_rx.v"
   - "spi_master.v"
   - "i2c_master.v"
+  - "zero_logo.v"
 
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
 # This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).

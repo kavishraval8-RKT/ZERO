@@ -31,6 +31,15 @@
   "//": "https://tinytapeout.com/faq/#how-can-i-map-an-additional-external-clock-to-one-of-the-gpios",
   "CLOCK_PORT": "clk",
 
+  "//": "Top-metal (met5) ZERO die logo macro",
+  "EXTRA_LEFS": [
+    "dir::zero_logo.lef"
+  ],
+  "EXTRA_GDS_FILES": [
+    "dir::zero_logo.gds"
+  ],
+  "MACRO_PLACEMENT_CFG": "dir::macro.cfg",
+
   "//": "Configuration docs: https://librelane.readthedocs.io/en/latest/reference/configuration.html",
 
   "//": "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!",
