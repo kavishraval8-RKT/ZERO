@@ -43,13 +43,16 @@ module tt_um_kavish_zero_cpu (
         .exec_en  (exec_en),
         .instr_in (full_instr),
         .pc_out   (uo_out),
-        .port_out (uio_out)
+        .uio_in   (uio_in),
+        .uio_out  (uio_out),
+        .uio_oe   (uio_oe)
     );
 
-    // Drive all uio pins as outputs for port_out
-    assign uio_oe = 8'hFF;
+    wire _unused = &{ena, 1'b0};
 
+    // Drive all uio pins as outputs for port_out
+    
     // Prevent unused signal warnings in Tiny Tapeout CI
-    wire _unused = &{ena, uio_in, 1'b0};
+    
 
 endmodule

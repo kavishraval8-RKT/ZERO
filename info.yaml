@@ -20,6 +20,9 @@ project:
   - "project.v"
   - "zero_core.v"
   - "uart_tx.v"
+  - "uart_rx.v"
+  - "spi_master.v"
+  - "i2c_master.v"
 
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
 # This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
@@ -45,13 +48,13 @@ pinout:
   uo[7]: "pc_out[7]"
 
   # Bidirectional pins
-  uio[0]: "port_out[0]"
-  uio[1]: "port_out[1]"
-  uio[2]: "port_out[2]"
-  uio[3]: "port_out[3]"
-  uio[4]: "port_out[4]"
-  uio[5]: "port_out[5]"
+  uio[0]: "spi_mosi"
+  uio[1]: "spi_miso"
+  uio[2]: "spi_sclk"
+  uio[3]: "spi_cs_n"
+  uio[4]: "i2c_sda"
+  uio[5]: "i2c_scl"
   uio[6]: "uart_tx"
-  uio[7]: "pwm_out"
+  uio[7]: "uart_rx"
 
 yaml_version: 6
