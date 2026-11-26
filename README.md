@@ -28,33 +28,32 @@ The image is the repository's static GDS render. Click it, or use the link above
 ### Block diagram
 
 ```mermaid
-flowchart LR
-    HOST["External instruction source / host"]
-    HOST -->|"ui_in[7:0]: low byte, then high byte"| WRAP
-    WRAP["tt_um_kavish_zero_cpu<br/>2-phase fetcher"]
-    WRAP -->|"instr_in[15:0], exec_en"| CORE
-    WRAP <-->|"PC on uo_out[7:0]"| HOST
+flowchart TB
+    HOST["External host / instruction source"]
+    TOP["Tiny Tapeout top<br/>2-phase instruction fetch"]
+    CORE["zero_core<br/>R0-R7 register file, ALU, STATUS and IRQ control<br/>32-byte SRAM and descending stack"]
+    MMIO["MMIO read/write decode"]
 
-    subgraph CORE["zero_core"]
-        RF["Register file<br/>R0–R7"]
-        ALU["ALU<br/>arithmetic, logic, shifts"]
-        CTRL["Control / PC / STATUS<br/>interrupt entry and RETI"]
-        RAM["32-byte SRAM<br/>data and descending stack"]
-        MMIO["MMIO decode"]
-        RF <--> ALU
-        ALU --> CTRL
-        CTRL <--> RF
-        CTRL <--> RAM
-        CTRL <--> MMIO
+    HOST -->|"ui[7:0]: low byte, then high byte"| TOP
+    TOP -->|"instr_in[15:0] + exec_en"| CORE
+    CORE -->|"PC on uo[7:0]"| HOST
+    CORE --> MMIO
+
+    subgraph PERIPHERALS["Memory-mapped peripherals"]
+        direction LR
+        TIMER["8-bit timer<br/>compare IRQ"]
+        UART["UART<br/>TX + RX"]
+        SPI["SPI Mode 0<br/>master"]
+        I2C["I2C<br/>open-drain master"]
     end
 
-    MMIO <--> TIMER["Timer / compare IRQ"]
-    MMIO <--> UART["UART TX and RX"]
-    MMIO <--> SPI["SPI master"]
-    MMIO <--> I2C["I2C master"]
-    UART <-->|"uio[7] RX / uio[6] TX"| PINS["uio[7:0] pin mux"]
-    SPI <-->|"MOSI, MISO, SCLK, CS_N"| PINS
-    I2C <-->|"open-drain SDA / SCL"| PINS
+    MMIO --> TIMER
+    MMIO --> UART
+    MMIO --> SPI
+    MMIO --> I2C
+    UART -->|"uio[7] RX / uio[6] TX"| PINS["uio[7:0] pin mux"]
+    SPI -->|"MOSI / MISO / SCLK / CS_N"| PINS
+    I2C -->|"SDA / SCL"| PINS
 ```
 
 ### Two-cycle instruction fetch
@@ -262,6 +261,20 @@ make
 ```
 
 The gate-level variant is selected with `make GATES=yes` when the PDK and generated gate-level netlist are available.
+
+### Inspecting simulation waveforms in Surfer
+
+`make` runs the Cocotb assertions and writes `test/tb.fst`. Surfer is for inspecting those recorded signals; it does not replace the test results in `test/results.xml`.
+
+```sh
+cd test
+make
+surfer tb.fst
+```
+
+In Surfer, expand `user_project` -> `u_zero` -> `u_uart_tx` to inspect `tx_start`, `tx_data`, `tx_busy`, `tx_out`, `clk_cnt`, and `bit_idx`. At the top level, `uio_out[6]` is UART TX. For a transmitted byte, check the idle-high line, low start bit, eight LSB-first data bits, and high stop bit; each bit lasts 87 clocks. SPI and I2C activity can be inspected on `uio_out[3:0]` and `uio_oe[5:4]`, respectively.
+
+The `test` GitHub Actions workflow uploads a `test-results` artifact containing `tb.fst` and `results.xml`. Download that artifact from a completed test run and open `tb.fst` in Surfer to inspect CI waveforms.
 
 ## Architectural trade-offs
 

@@ -18,6 +18,8 @@ Run the RTL test suite from `test/`:
 make
 ```
 
+The simulation writes `tb.fst`. Open it in Surfer with `surfer tb.fst` to inspect waveforms; Cocotb assertions and pass/fail status are in `results.xml`. The GitHub Actions `test-results` artifact also includes the waveform and results file. Surfer is a waveform viewer, not a substitute for running the tests.
+
 Custom programs can be assembled with [`tools/zero_asm.py`](../tools/zero_asm.py):
 
 ```sh
