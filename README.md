@@ -10,6 +10,10 @@
 
 The image is the repository's static GDS render. Click it, or use the link above, to open the published interactive viewer. The current RTL and LibreLane configuration do **not** include a custom `met5` ZERO logo macro.
 
+## Project motivation and learning goals
+
+ZERO is a hands-on learning project built to exercise the complete RTL-to-GDSII workflow on a custom 8-bit CPU and its UART, SPI, and I2C peripherals. The work spans behavioral Verilog, cycle-accurate Python verification, logic synthesis, floorplanning, placement, clock-tree synthesis, routing, static timing analysis (STA), and physical signoff. The digital implementation flow uses open-source EDA tools and the SkyWater 130 nm PDK.
+
 ## Silicon and architecture
 
 | Property | Specification |
@@ -242,6 +246,23 @@ uart_rx_isr:
 
 The project is hardened for Sky130A in the Tiny Tapeout LibreLane flow. The current source does not instantiate a `zero_logo` macro and the config does not load a logo GDS or LEF. The interactive viewer link is a documentation link only; it does not alter the design or flow configuration.
 
+### Local open-source EDA environment
+
+The local Windows workstation flow uses WSL2 and Docker Desktop to run the Linux-based tools and mount the project workspace into the container. `IIC-OSIC-TOOLS` supplies the pre-configured design environment, including the SkyWater PDK and standard-cell library.
+
+| Tool / environment | Role in the implementation and verification flow |
+|---|---|
+| WSL2 + Docker Desktop | Linux kernel environment and containerized workspace mounting on Windows |
+| `IIC-OSIC-TOOLS` | Bundled open-source IC design environment with the `sky130A` PDK and digital/analog EDA applications |
+| SkyWater `sky130A` / `sky130_fd_sc_hd` | Process design kit and high-density standard-cell library used for mapping and physical implementation |
+| Cocotb + Icarus Verilog (`iverilog`) | Python-driven, cycle-accurate testbench and event-driven RTL simulator for ISA, control-flow, flags, interrupts, and serial peripherals |
+| Surfer | Waveform viewer for inspecting `.fst`/`.vcd` traces and cycle-level signal interactions |
+| LibreLane | RTL-to-GDSII flow orchestration for synthesis, floorplanning, placement, clock-tree synthesis, routing, and signoff checks |
+| Yosys | RTL synthesis and technology mapping to `sky130_fd_sc_hd` standard cells |
+| OpenROAD | Floorplanning, standard-cell placement, CTS, global/detailed routing, parasitic extraction (SPEF), and setup/hold STA |
+| Magic + Netgen | Physical design-rule checking (DRC) and layout-versus-schematic (LVS) verification |
+| KLayout | GDSII inspection of the physical layers, including `diff`, `poly`, `li1`, `met1`–`met4`, and power distribution structures |
+
 ### Verification
 
 [`test/test.py`](test/test.py) contains five Cocotb tests:
@@ -276,9 +297,105 @@ In Surfer, expand `user_project` -> `u_zero` -> `u_uart_tx` to inspect `tx_start
 
 The `test` GitHub Actions workflow uploads a `test-results` artifact containing `tb.fst` and `results.xml`. Download that artifact from a completed test run and open `tb.fst` in Surfer to inspect CI waveforms.
 
+## RTL-to-GDSII implementation and physical signoff
+
+LibreLane orchestrates the implementation from synthesizable RTL through layout generation. Yosys maps the design into the Sky130 HD cell library; OpenROAD performs floorplanning, placement, CTS, routing, parasitic extraction, and timing analysis. Magic and KLayout run physical checks, and Netgen compares the extracted layout netlist with the synthesized schematic. The figures below document the verification and physical-design stages.
+
+### Post-route signoff metrics
+
+The workspace does not contain `src/runs/wokwi/final/metrics.json`; the table records the supplied post-route signoff snapshot.
+
+| Metric | Signoff value |
+|---|---|
+| Target process / library | SkyWater 130 nm, `sky130A` / `sky130_fd_sc_hd` |
+| Standard cells (excluding fill and tap cells) | 3,112 |
+| Routing utilization | 45.210% |
+| Routed wire length | 99,024 µm |
+| Target clock period | 20.0 ns (50 MHz) |
+| Worst setup slack (WNS, typical corner) | +11.095 ns |
+| Estimated typical-corner `F_max` | Approximately 112 MHz |
+| Clock skew | -0.394 ns |
+| Magic DRC violations | 0 |
+| KLayout DRC violations | 0 |
+| Netgen LVS violations | 0 |
+
+`F_max` is an estimate from the reported critical-path delay; the implementation target remains the 20 ns clock period.
+
+The CI cell-usage report breaks the 3,112 non-fill/non-tap cells down as follows:
+
+| Cell category | Count |
+|---|---:|
+| Combo logic | 870 |
+| Flip-flops | 499 |
+| Miscellaneous (`dlygate4sd3`, `conb`) | 464 |
+| Multiplexers | 326 |
+| NOR | 197 |
+| Clock | 166 |
+| Buffers | 151 |
+| OR | 148 |
+| NAND | 127 |
+| AND | 115 |
+| Inverters | 46 |
+| Diodes | 3 |
+
+### Verification and physical-design visual proof
+
+#### 1. Cycle-accurate RTL waveform verification
+
+![Surfer waveform for the UART RX echo test](docs/01_waveform_verification.png.png)
+
+*Surfer trace from `test_uart_rx_echo`: the received `0x4B` byte is captured with `rx_valid` asserted; the polling loop exits when the zero flag clears; the ALU transfers `0x04B`, then `tx_start` initiates the echoed UART frame.*
+
+#### 2. Automated RTL and gate-level verification
+
+![Continuous-integration routing and cell-usage report](docs/02_ci_rtl_and_gl_signoff.png)
+
+*The CI implementation summary shows a green linter result, 45.210% utilization, 99,024 µm of routed wire, and cell usage by category. The cell totals exclude fill and tap cells.*
+
+![Cocotb RTL test results](docs/02_.png)
+
+*The Cocotb result summary reports 5/5 passing tests and zero failures or skips: `test_spi_master`, `test_uart_rx_echo`, `test_i2c_master`, `test_uart_irq`, and `test_status_and_jc`. The GitHub Actions test workflow also checks `results.xml` for failures.*
+
+#### 3. Post-route static timing analysis
+
+![OpenROAD critical path and setup timing report](docs/03_openroad_critical_path.png)
+
+*The highlighted input-to-register setup path starts at `ui_in[7]`. The displayed report shows 9.048 ns arrival against 20.143 ns required, for +11.095 ns setup slack.*
+
+#### 4. Clock-tree synthesis
+
+![OpenROAD post-CTS clock distribution](docs/04_openroad_clock_tree.png.png)
+
+*Post-CTS `clk` distribution across the placed design, with clock routes spanning the metal stack. The reported clock skew is -0.394 ns; the design contains 499 sequential flip-flops.*
+
+#### 5. Placement density
+
+![OpenROAD standard-cell placement density heatmap](docs/05_openroad_density_heatmap.png)
+
+*Placement-density heatmap across the Tiny Tapeout tile, showing the spatial distribution of placed standard cells.*
+
+#### 6. Full-die GDSII
+
+![Full-die Sky130 GDSII layout](docs/06a_klayout_gds_full.png)
+
+*Top-down KLayout view of the hardened `tt_um_kavish_zero_cpu` layout, showing the dense routed design and power-distribution structures across the die.*
+
+#### 7. Standard-cell row inspection
+
+![KLayout close-up of Sky130 standard-cell rows](docs/06b_klayout_stdcells_zoom.png)
+
+*High-magnification KLayout view of standard-cell rows, including `diff`, `poly`, `li1`, metal interconnect, vias, and the `met1` power rails.*
+
 ## Architectural trade-offs
 
 1. **External Harvard instruction source.** Instructions arrive through the 8-bit `ui` bus in two transfers. This avoids an on-chip instruction ROM, conserves standard-cell area, and lets a host supply different programs.
 2. **Direct 8-bit data addresses.** `LD` and `ST` encode an 8-bit direct address instead of register-indirect addressing, keeping the fixed 16-bit instruction format simple.
 3. **Shared data RAM and stack.** The 32-byte SRAM serves both data loads/stores and the downward-growing call/interrupt stack. This minimizes memory area but requires software to share the same capacity.
 4. **Peripheral allocation of all `uio` pins.** The eight bidirectional pads are assigned to UART, SPI, and I2C signals rather than exposed as general-purpose GPIO.
+
+## Future improvements
+
+- **On-chip instruction ROM:** Replace host-fed instruction bytes with a synthesized ROM or dense Sky130 ROM macro so the CPU can self-boot and run embedded firmware after reset.
+- **More data memory and stack capacity:** Add dedicated scratchpad RAM and deeper stack resources to support longer-lived data and nested subroutines/interrupts.
+- **Expanded peripherals:** Add a programmable timer/counter with PWM, edge-triggered external GPIO interrupts, and memory-mapped baud-rate dividers.
+- **Timing and microarchitecture:** Pipeline instruction fetch and execution, then optimize the critical input-to-register paths to improve post-route `F_max` and reduce switching activity.
